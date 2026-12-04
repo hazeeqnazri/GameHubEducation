@@ -1,0 +1,2299 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import { initializeApp, getApps } from 'firebase/app';
+import { 
+  getAuth, 
+  signInWithEmailAndPassword, 
+  signInAnonymously, 
+  signInWithCustomToken,
+  sendPasswordResetEmail,
+  onAuthStateChanged, 
+  signOut 
+} from 'firebase/auth';
+import { 
+  getFirestore, 
+  collection, 
+  doc, 
+  addDoc, 
+  updateDoc, 
+  deleteDoc, 
+  onSnapshot, 
+  increment, 
+  serverTimestamp 
+} from 'firebase/firestore';
+import { 
+  Search, Gamepad2, ShieldCheck, 
+  Plus, Edit3, Trash2, ExternalLink, Sparkles, TrendingUp, 
+  X, CheckCircle2, AlertCircle, BarChart3, 
+  Eye, EyeOff, ChevronRight, Menu, LogOut, 
+  LayoutDashboard, Layers, Image as ImageIcon,
+  Info, Database, Play, KeyRound
+} from 'lucide-react';
+import { 
+  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, 
+  ResponsiveContainer, PieChart, Pie, Cell 
+} from 'recharts';
+
+const appId = typeof __app_id !== 'undefined' ? __app_id : 'edu-game-hub-prod';
+
+const DEFAULT_PROJECT_CONFIG = {
+  apiKey: "AIzaSyCK8EVMapSHIOyoTi1N7yDUnMfpfNLKbLg",
+  authDomain: "edu-hub-hag.firebaseapp.com",
+  projectId: "edu-hub-hag",
+  storageBucket: "edu-hub-hag.firebasestorage.app",
+  messagingSenderId: "874296367149",
+  appId: "1:874296367149:web:5d8330982055a5fa3080a4"
+};
+
+const getStoredFirebaseConfig = () => {
+  try {
+    const savedConfig = localStorage.getItem('edugamehub_firebase_config');
+    if (savedConfig) {
+      return JSON.parse(savedConfig);
+    }
+    if (typeof __firebase_config !== 'undefined' && __firebase_config) {
+      return JSON.parse(__firebase_config);
+    }
+  } catch (e) {
+    console.warn("Ralat membaca konfigurasi simpanan:", e);
+  }
+  return DEFAULT_PROJECT_CONFIG;
+};
+
+const initFirebaseServices = (configObj) => {
+  if (!configObj || !configObj.apiKey || !configObj.projectId) {
+    return { app: null, auth: null, db: null, ok: false };
+  }
+  try {
+    const existingApps = getApps();
+    const app = existingApps.length > 0 ? existingApps[0] : initializeApp(configObj);
+    const authInstance = getAuth(app);
+    const dbInstance = getFirestore(app);
+    return { app, auth: authInstance, db: dbInstance, ok: true };
+  } catch (err) {
+    console.error("Ralat memulakan Firebase:", err);
+    return { app: null, auth: null, db: null, ok: false };
+  }
+};
+
+// ============================================================================
+// KONSTANTA & DATA RUJUKAN (SUBJEK, TAHUN & DATA CONTOH)
+// ============================================================================
+const SUBJECTS = [
+  { 
+    name: 'Sains', 
+    color: 'emerald', 
+    bg: 'bg-emerald-50', 
+    text: 'text-emerald-700', 
+    border: 'border-emerald-200',
+    badge: 'bg-emerald-600 text-white',
+    hex: '#10b981',
+    icon: '🔬',
+    desc: 'Eksperimen, alam haiwan, tumbuhan & tenaga'
+  },
+  { 
+    name: 'Matematik', 
+    color: 'blue', 
+    bg: 'bg-blue-50', 
+    text: 'text-blue-700', 
+    border: 'border-blue-200',
+    badge: 'bg-blue-600 text-white',
+    hex: '#3b82f6',
+    icon: '📐',
+    desc: 'Nombor, operasi asas, pecahan & geometri'
+  },
+  { 
+    name: 'Bahasa Melayu', 
+    color: 'amber', 
+    bg: 'bg-amber-50', 
+    text: 'text-amber-700', 
+    border: 'border-amber-200',
+    badge: 'bg-amber-600 text-white',
+    hex: '#f59e0b',
+    icon: '📖',
+    desc: 'Tatabahasa, kosa kata, simpulan bahasa & pemahaman'
+  },
+  { 
+    name: 'Bahasa Inggeris', 
+    color: 'rose', 
+    bg: 'bg-rose-50', 
+    text: 'text-rose-700', 
+    border: 'border-rose-200',
+    badge: 'bg-rose-600 text-white',
+    hex: '#f43f5e',
+    icon: '🔤',
+    desc: 'Vocabulary, grammar, phonics & reading'
+  },
+  { 
+    name: 'Pendidikan Islam', 
+    color: 'teal', 
+    bg: 'bg-teal-50', 
+    text: 'text-teal-700', 
+    border: 'border-teal-200',
+    badge: 'bg-teal-600 text-white',
+    hex: '#14b8a6',
+    icon: '🕌',
+    desc: 'Akidah, ibadah, sirah, jawi & adab'
+  },
+  { 
+    name: 'Bahasa Arab', 
+    color: 'purple', 
+    bg: 'bg-purple-50', 
+    text: 'text-purple-700', 
+    border: 'border-purple-200',
+    badge: 'bg-purple-600 text-white',
+    hex: '#8b5cf6',
+    icon: '🌙',
+    desc: 'Huruf hijaiyah, mufradat & perbualan asas'
+  }
+];
+
+const YEARS = [
+  { year: 1, label: 'Tahun 1', age: '7 Tahun', color: 'from-sky-500 to-blue-600', light: 'bg-sky-50 text-sky-700 border-sky-200' },
+  { year: 2, label: 'Tahun 2', age: '8 Tahun', color: 'from-emerald-500 to-teal-600', light: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+  { year: 3, label: 'Tahun 3', age: '9 Tahun', color: 'from-amber-500 to-orange-600', light: 'bg-amber-50 text-amber-700 border-amber-200' },
+  { year: 4, label: 'Tahun 4', age: '10 Tahun', color: 'from-rose-500 to-pink-600', light: 'bg-rose-50 text-rose-700 border-rose-200' },
+  { year: 5, label: 'Tahun 5', age: '11 Tahun', color: 'from-violet-500 to-purple-600', light: 'bg-violet-50 text-violet-700 border-violet-200' },
+  { year: 6, label: 'Tahun 6', age: '12 Tahun', color: 'from-indigo-600 to-slate-800', light: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
+];
+
+const SAMPLE_SEED_GAMES = [
+  {
+    title: '[CONTOH] Teroka Dunia Haiwan & Habitat',
+    slug: 'teroka-dunia-haiwan-tahun-1',
+    url: 'https://contoh-edugame.my/sains-tahun-1-haiwan',
+    year: 1,
+    subject: 'Sains',
+    topic: 'Benda Hidup & Haiwan',
+    description: 'Kenali bahagian tubuh haiwan dan habitat semula jadi melalui permainan padanan interaktif.',
+    coverImage: 'https://images.unsplash.com/photo-1535083783855-76ae62b2914e?auto=format&fit=crop&w=800&q=80',
+    featured: true,
+    popular: true,
+    active: true,
+    isDemo: true,
+    tags: ['haiwan', 'habitat', 'kssr'],
+    clicks: 142
+  },
+  {
+    title: '[CONTOH] Misi Angkasa Tambah & Tolak',
+    slug: 'misi-angkasa-tambah-tolak-tahun-1',
+    url: 'https://contoh-edugame.my/matematik-tahun-1-operasi',
+    year: 1,
+    subject: 'Matematik',
+    topic: 'Operasi Asas Nombor Bulat',
+    description: 'Bantu angkasawan menyelesaikan misi pengiraan tambah dan tolak lingkungan 100 dengan pantas.',
+    coverImage: 'https://images.unsplash.com/photo-1614728894747-a83421e2b9c9?auto=format&fit=crop&w=800&q=80',
+    featured: true,
+    popular: false,
+    active: true,
+    isDemo: true,
+    tags: ['tambah', 'tolak', 'nombor'],
+    clicks: 98
+  },
+  {
+    title: '[CONTOH] Kembara Simpulan Bahasa',
+    slug: 'kembara-simpulan-bahasa-tahun-2',
+    url: 'https://contoh-edugame.my/bm-tahun-2-simpulan-bahasa',
+    year: 2,
+    subject: 'Bahasa Melayu',
+    topic: 'Kosa Kata & Simpulan Bahasa',
+    description: 'Padankan maksud simpulan bahasa yang tepat untuk membuka peti harta karun klasik.',
+    coverImage: 'https://images.unsplash.com/photo-1456513080510-7bf3a84b82f8?auto=format&fit=crop&w=800&q=80',
+    featured: false,
+    popular: true,
+    active: true,
+    isDemo: true,
+    tags: ['tatabahasa', 'simpulan bahasa'],
+    clicks: 115
+  },
+  {
+    title: '[CONTOH] Grammar Quest: Action Verbs',
+    slug: 'grammar-quest-action-verbs-year-3',
+    url: 'https://contoh-edugame.my/english-year-3-verbs',
+    year: 3,
+    subject: 'Bahasa Inggeris',
+    topic: 'Parts of Speech & Verbs',
+    description: 'Learn action verbs and present continuous tense in a fun adventure island challenge.',
+    coverImage: 'https://images.unsplash.com/photo-1503676260728-1c00da094a0b?auto=format&fit=crop&w=800&q=80',
+    featured: true,
+    popular: true,
+    active: true,
+    isDemo: true,
+    tags: ['grammar', 'verbs', 'cefr'],
+    clicks: 204
+  },
+  {
+    title: '[CONTOH] Cabaran Pintar Solat & Wuduk',
+    slug: 'cabaran-pintar-solat-wuduk-tahun-4',
+    url: 'https://contoh-edugame.my/pi-tahun-4-ibadah',
+    year: 4,
+    subject: 'Pendidikan Islam',
+    topic: 'Ibadah: Rukun Wuduk & Solat',
+    description: 'Susun tertib rukun wuduk dan bacaan dalam solat secara interaktif dan menyeronokkan.',
+    coverImage: 'https://images.unsplash.com/photo-1584551246679-0daf3d275d0f?auto=format&fit=crop&w=800&q=80',
+    featured: false,
+    popular: false,
+    active: true,
+    isDemo: true,
+    tags: ['ibadah', 'solat', 'wuduk'],
+    clicks: 87
+  },
+  {
+    title: '[CONTOH] Souq Al-Kalimat: Mufradat Harian',
+    slug: 'souq-al-kalimat-tahun-5',
+    url: 'https://contoh-edugame.my/ba-tahun-5-mufradat',
+    year: 5,
+    subject: 'Bahasa Arab',
+    topic: 'Al-Adawat Al-Madrasiyyah',
+    description: 'Kuasai perkataan peralatan sekolah dan nombor dalam Bahasa Arab melalui kuiz kepantasan.',
+    coverImage: 'https://images.unsplash.com/photo-1519817650390-64a93db51149?auto=format&fit=crop&w=800&q=80',
+    featured: false,
+    popular: true,
+    active: true,
+    isDemo: true,
+    tags: ['mufradat', 'bahasa arab'],
+    clicks: 76
+  },
+  {
+    title: '[CONTOH] Makmal Maya: Sistem Suria & Gerhana',
+    slug: 'makmal-maya-sistem-suria-tahun-6',
+    url: 'https://contoh-edugame.my/sains-tahun-6-angkasa',
+    year: 6,
+    subject: 'Sains',
+    topic: 'Bumi dan Angkasa',
+    description: 'Simulasi interaktif peredaran planet, fasa bulan serta fenomena gerhana matahari dan bulan.',
+    coverImage: 'https://images.unsplash.com/photo-1451187580459-43490279c0fa?auto=format&fit=crop&w=800&q=80',
+    featured: true,
+    popular: true,
+    active: true,
+    isDemo: true,
+    tags: ['sistem suria', 'gerhana', 'sains'],
+    clicks: 265
+  }
+];
+
+// ============================================================================
+// KOMPONEN PEMBANTU (HELPER COMPONENTS)
+// ============================================================================
+
+const GameCoverImage = ({ src, alt, subject, className = "h-48 w-full object-cover" }) => {
+  const [imgError, setImgError] = useState(false);
+  const subjectInfo = SUBJECTS.find(s => s.name === subject) || SUBJECTS[0];
+
+  useEffect(() => {
+    setImgError(false);
+  }, [src]);
+
+  if (!src || imgError) {
+    return (
+      <div className={`${className} ${subjectInfo.bg} flex flex-col items-center justify-center p-4 text-center border-b ${subjectInfo.border}`}>
+        <span className="text-4xl mb-2">{subjectInfo.icon}</span>
+        <span className={`text-xs font-bold uppercase tracking-wider ${subjectInfo.text}`}>
+          {subject}
+        </span>
+      </div>
+    );
+  }
+
+  return (
+    <img 
+      src={src} 
+      alt={alt} 
+      className={className}
+      onError={() => setImgError(true)}
+      loading="lazy"
+    />
+  );
+};
+
+const GameCard = ({ game, onPlayClick }) => {
+  const subjectInfo = SUBJECTS.find(s => s.name === game.subject) || SUBJECTS[0];
+
+  return (
+    <div className="group bg-white rounded-2xl border border-slate-200/80 shadow-sm hover:shadow-xl hover:-translate-y-1 transition-all duration-300 flex flex-col overflow-hidden">
+      <div className="relative overflow-hidden bg-slate-100">
+        <GameCoverImage 
+          src={game.coverImage} 
+          alt={game.title} 
+          subject={game.subject} 
+          className="h-48 w-full object-cover group-hover:scale-105 transition-transform duration-500"
+        />
+        
+        <div className="absolute top-3 left-3 flex flex-wrap gap-1.5">
+          <span className="px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-900/85 text-white backdrop-blur-sm shadow-sm">
+            Tahun {game.year}
+          </span>
+          {game.featured && (
+            <span className="px-2.5 py-1 rounded-lg text-xs font-bold bg-amber-400 text-slate-950 flex items-center gap-1 shadow-sm">
+              <Sparkles className="w-3 h-3" /> Pilihan
+            </span>
+          )}
+          {game.popular && (
+            <span className="px-2.5 py-1 rounded-lg text-xs font-bold bg-rose-500 text-white flex items-center gap-1 shadow-sm">
+              <TrendingUp className="w-3 h-3" /> Popular
+            </span>
+          )}
+        </div>
+
+        {game.isDemo && (
+          <div className="absolute bottom-2 right-2">
+            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-900/75 text-amber-300 border border-amber-400/40">
+              DATA CONTOH
+            </span>
+          </div>
+        )}
+      </div>
+
+      <div className="p-5 flex-1 flex flex-col">
+        <div className="flex items-center justify-between gap-2 mb-2.5">
+          <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${subjectInfo.bg} ${subjectInfo.text}`}>
+            <span>{subjectInfo.icon}</span>
+            {game.subject}
+          </span>
+          <span className="text-xs text-slate-400 font-medium flex items-center gap-1" title="Jumlah dimainkan">
+            <Play className="w-3 h-3 text-slate-400 fill-slate-400" />
+            {(game.clicks || 0).toLocaleString()} main
+          </span>
+        </div>
+
+        <h3 className="text-lg font-bold text-slate-900 group-hover:text-blue-900 transition-colors line-clamp-2 mb-1">
+          {game.title}
+        </h3>
+
+        {game.topic && (
+          <p className="text-xs font-semibold text-indigo-600 mb-2">
+            Topik: {game.topic}
+          </p>
+        )}
+
+        <p className="text-sm text-slate-600 line-clamp-2 mb-4 flex-1">
+          {game.description || 'Permainan interaktif pendidikan untuk mengukuhkan pemahaman murid.'}
+        </p>
+
+        {game.tags && game.tags.length > 0 && (
+          <div className="flex flex-wrap gap-1 mb-4">
+            {game.tags.slice(0, 3).map((tag, i) => (
+              <span key={i} className="text-[11px] px-2 py-0.5 bg-slate-100 text-slate-600 rounded-md">
+                #{tag}
+              </span>
+            ))}
+          </div>
+        )}
+
+        <a
+          href={game.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={() => onPlayClick && onPlayClick(game)}
+          className="mt-auto w-full py-3 px-4 rounded-xl bg-slate-900 hover:bg-blue-700 text-white font-bold text-sm flex items-center justify-center gap-2 transition-all shadow-sm hover:shadow-md active:scale-[0.99]"
+        >
+          <span>MAIN SEKARANG</span>
+          <ExternalLink className="w-4 h-4" />
+        </a>
+      </div>
+    </div>
+  );
+};
+
+const GameCardSkeleton = () => (
+  <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden animate-pulse">
+    <div className="h-48 bg-slate-200 w-full" />
+    <div className="p-5 space-y-3">
+      <div className="flex justify-between">
+        <div className="h-5 w-24 bg-slate-200 rounded-full" />
+        <div className="h-4 w-16 bg-slate-200 rounded" />
+      </div>
+      <div className="h-6 w-3/4 bg-slate-200 rounded" />
+      <div className="h-4 w-1/2 bg-slate-200 rounded" />
+      <div className="space-y-1.5 pt-2">
+        <div className="h-3 w-full bg-slate-200 rounded" />
+        <div className="h-3 w-5/6 bg-slate-200 rounded" />
+      </div>
+      <div className="pt-3">
+        <div className="h-11 w-full bg-slate-200 rounded-xl" />
+      </div>
+    </div>
+  </div>
+);
+
+// ============================================================================
+// KOMPONEN UTAMA APLIKASI: EDU GAME HUB
+// ============================================================================
+export default function App() {
+  const [activeView, setActiveView] = useState('home');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const [fbServices, setFbServices] = useState(() => initFirebaseServices(getStoredFirebaseConfig()));
+  const [user, setUser] = useState(null);
+  const [isAdminAuthenticated, setIsAdminAuthenticated] = useState(false);
+  const [games, setGames] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [dbError, setDbError] = useState(null);
+
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedYear, setSelectedYear] = useState('all');
+  const [selectedSubject, setSelectedSubject] = useState('all');
+  const [selectedTopic, setSelectedTopic] = useState('');
+  const [onlyFeatured, setOnlyFeatured] = useState(false);
+  const [sortBy, setSortBy] = useState('newest');
+  const [visibleCount, setVisibleCount] = useState(9);
+
+  const [adminEmail, setAdminEmail] = useState('');
+  const [adminPassword, setAdminPassword] = useState('');
+  const [authLoading, setAuthLoading] = useState(false);
+  const [resetMode, setResetMode] = useState(false);
+  const [resetEmail, setResetEmail] = useState('');
+  const [resetLoading, setResetLoading] = useState(false);
+  const [adminTab, setAdminTab] = useState('games');
+
+  const [isFormOpen, setIsFormOpen] = useState(false);
+  const [editingGame, setEditingGame] = useState(null);
+  const [showPreviewModal, setShowPreviewModal] = useState(false);
+  const [formData, setFormData] = useState({
+    title: '',
+    url: '',
+    year: 1,
+    subject: 'Sains',
+    topic: '',
+    description: '',
+    coverImage: '',
+    featured: false,
+    popular: false,
+    active: true,
+    tagsInput: ''
+  });
+
+  const [confirmDialog, setConfirmDialog] = useState({ open: false, title: '', message: '', onConfirm: null });
+  const [toast, setToast] = useState({ show: false, message: '', type: 'success' });
+
+  const [isConfigModalOpen, setIsConfigModalOpen] = useState(false);
+  const [rawConfigInput, setRawConfigInput] = useState('');
+
+  const showToast = (message, type = 'success') => {
+    setToast({ show: true, message, type });
+    setTimeout(() => {
+      setToast(prev => ({ ...prev, show: false }));
+    }, 4500);
+  };
+
+  const handleSaveFirebaseConfig = (e) => {
+    e.preventDefault();
+    if (!isAdminAuthenticated) {
+      showToast("Akses ditolak. Hanya Admin yang telah log masuk boleh menukar konfigurasi.", "error");
+      return;
+    }
+
+    try {
+      let cleaned = rawConfigInput.trim();
+      const firstBrace = cleaned.indexOf('{');
+      const lastBrace = cleaned.lastIndexOf('}');
+      if (firstBrace === -1 || lastBrace === -1) {
+        showToast("Sila tampal blok kod yang mengandungi kurungan { ... }.", "error");
+        return;
+      }
+      cleaned = cleaned.substring(firstBrace, lastBrace + 1);
+
+      const keys = ['apiKey', 'authDomain', 'projectId', 'storageBucket', 'messagingSenderId', 'appId', 'measurementId', 'databaseURL'];
+      const parsed = {};
+
+      keys.forEach((key) => {
+        const regex = new RegExp(`${key}\\s*:\\s*["']([^"']+)["']`);
+        const match = cleaned.match(regex);
+        if (match && match[1]) {
+          parsed[key] = match[1].trim();
+        }
+      });
+
+      if (!parsed.apiKey || !parsed.projectId) {
+        showToast("Kod tidak lengkap. Pastikan mengandungi apiKey dan projectId.", "error");
+        return;
+      }
+
+      try {
+        localStorage.setItem('edugamehub_firebase_config', JSON.stringify(parsed));
+      } catch (storageErr) {
+        console.warn("LocalStorage terhad:", storageErr);
+      }
+
+      const newServices = initFirebaseServices(parsed);
+      if (newServices.ok) {
+        setFbServices(newServices);
+        setIsConfigModalOpen(false);
+        setRawConfigInput('');
+        showToast(`Berjaya disambungkan ke projek "${parsed.projectId}"!`, "success");
+      } else {
+        showToast("Gagal memulakan sambungan Firebase. Semak nilai kod anda.", "error");
+      }
+    } catch (err) {
+      showToast("Format kod tidak sah. Sila cuba lagi.", "error");
+    }
+  };
+
+  useEffect(() => {
+    if (!fbServices.ok || !fbServices.auth) {
+      setLoading(false);
+      return;
+    }
+
+    const initAuth = async () => {
+      try {
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          await signInWithCustomToken(fbServices.auth, __initial_auth_token);
+        } else if (!fbServices.auth.currentUser) {
+          await signInAnonymously(fbServices.auth);
+        }
+      } catch (err) {
+        console.warn("Nota pengesahan awal:", err.message);
+      }
+    };
+
+    initAuth();
+
+    const unsubscribeAuth = onAuthStateChanged(fbServices.auth, (currentUser) => {
+      setUser(currentUser);
+      if (currentUser && !currentUser.isAnonymous) {
+        setIsAdminAuthenticated(true);
+      } else {
+        setIsAdminAuthenticated(false);
+      }
+    });
+
+    return () => unsubscribeAuth();
+  }, [fbServices]);
+
+  useEffect(() => {
+    if (!fbServices.ok || !fbServices.db) {
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
+    const gamesColRef = collection(fbServices.db, 'artifacts', appId, 'public', 'data', 'games');
+
+    const unsubscribeSnapshot = onSnapshot(
+      gamesColRef,
+      (snapshot) => {
+        const fetchedGames = snapshot.docs.map(docSnap => ({
+          id: docSnap.id,
+          ...docSnap.data()
+        }));
+        setGames(fetchedGames);
+        setDbError(null);
+        setLoading(false);
+      },
+      (error) => {
+        console.error("Ralat membaca data Firestore:", error);
+        setDbError("Gagal membaca data Firestore. Pastikan Cloud Firestore telah dicipta dan Rules telah di-Publish.");
+        setLoading(false);
+      }
+    );
+
+    return () => unsubscribeSnapshot();
+  }, [fbServices, user]);
+
+  const handlePlayGameClick = async (game) => {
+    if (!fbServices.ok || !fbServices.db || !game.id) return;
+
+    try {
+      const gameDocRef = doc(fbServices.db, 'artifacts', appId, 'public', 'data', 'games', game.id);
+      await updateDoc(gameDocRef, {
+        clicks: increment(1)
+      });
+
+      const analyticsColRef = collection(fbServices.db, 'artifacts', appId, 'public', 'data', 'analytics');
+      await addDoc(analyticsColRef, {
+        gameId: game.id,
+        gameTitle: game.title,
+        subject: game.subject,
+        year: game.year,
+        timestamp: serverTimestamp()
+      });
+    } catch (err) {
+      console.warn("Nota analitik:", err.message);
+    }
+  };
+
+  const publicActiveGames = useMemo(() => {
+    return games.filter(g => g.active !== false);
+  }, [games]);
+
+  const featuredGames = useMemo(() => {
+    return publicActiveGames.filter(g => g.featured === true);
+  }, [publicActiveGames]);
+
+  const filteredGames = useMemo(() => {
+    return publicActiveGames
+      .filter(game => {
+        const q = searchQuery.toLowerCase().trim();
+        const matchSearch = !q || 
+          (game.title && game.title.toLowerCase().includes(q)) ||
+          (game.subject && game.subject.toLowerCase().includes(q)) ||
+          (game.topic && game.topic.toLowerCase().includes(q)) ||
+          (`tahun ${game.year}`).includes(q) ||
+          (Array.isArray(game.tags) && game.tags.some(t => t.toLowerCase().includes(q)));
+
+        const matchYear = selectedYear === 'all' || Number(game.year) === Number(selectedYear);
+        const matchSubject = selectedSubject === 'all' || game.subject === selectedSubject;
+        const matchTopic = !selectedTopic.trim() || 
+          (game.topic && game.topic.toLowerCase().includes(selectedTopic.toLowerCase().trim()));
+        const matchFeatured = !onlyFeatured || game.featured === true;
+
+        return matchSearch && matchYear && matchSubject && matchTopic && matchFeatured;
+      })
+      .sort((a, b) => {
+        if (sortBy === 'az') {
+          return (a.title || '').localeCompare(b.title || '');
+        }
+        if (sortBy === 'popular') {
+          return (b.clicks || 0) - (a.clicks || 0);
+        }
+        const timeA = a.createdAt?.seconds || 0;
+        const timeB = b.createdAt?.seconds || 0;
+        return timeB - timeA;
+      });
+  }, [publicActiveGames, searchQuery, selectedYear, selectedSubject, selectedTopic, onlyFeatured, sortBy]);
+
+  const clearFilters = () => {
+    setSearchQuery('');
+    setSelectedYear('all');
+    setSelectedSubject('all');
+    setSelectedTopic('');
+    setOnlyFeatured(false);
+    setSortBy('newest');
+  };
+
+  const navigateToFilteredLibrary = ({ year = 'all', subject = 'all' }) => {
+    setSelectedYear(year);
+    setSelectedSubject(subject);
+    setActiveView('library');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleAdminLogin = async (e) => {
+    e.preventDefault();
+    if (!fbServices.ok || !fbServices.auth) {
+      showToast("Sambungan Firebase belum tersedia.", "error");
+      return;
+    }
+
+    setAuthLoading(true);
+    try {
+      await signInWithEmailAndPassword(fbServices.auth, adminEmail, adminPassword);
+      setIsAdminAuthenticated(true);
+      setAdminEmail('');
+      setAdminPassword('');
+      showToast("Log masuk Admin berjaya! Selamat kembali.", "success");
+    } catch (error) {
+      console.error("Ralat Login Admin:", error);
+      showToast("Log masuk gagal. Sila semak emel dan kata laluan admin anda di Firebase Authentication.", "error");
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleForgotPassword = async (e) => {
+    e.preventDefault();
+    if (!fbServices.ok || !fbServices.auth) {
+      showToast("Sambungan Firebase belum sedia.", "error");
+      return;
+    }
+
+    const targetEmail = resetEmail.trim();
+    if (!targetEmail) {
+      showToast("Sila masukkan alamat emel admin anda.", "error");
+      return;
+    }
+
+    setResetLoading(true);
+    try {
+      await sendPasswordResetEmail(fbServices.auth, targetEmail);
+      showToast(`Pautan tetapan semula kata laluan telah dihantar ke ${targetEmail}. Sila semak peti masuk atau folder Spam anda.`, "success");
+      setResetMode(false);
+      setResetEmail('');
+    } catch (error) {
+      console.error("Ralat Reset Password:", error);
+      if (error.code === 'auth/user-not-found') {
+        showToast("Emel ini tidak berdaftar dalam Firebase Authentication.", "error");
+      } else if (error.code === 'auth/invalid-email') {
+        showToast("Format alamat emel tidak sah.", "error");
+      } else {
+        showToast("Gagal menghantar emel tetapan semula. Pastikan emel telah didaftarkan di Firebase.", "error");
+      }
+    } finally {
+      setResetLoading(false);
+    }
+  };
+
+  const handleAdminLogout = async () => {
+    if (!fbServices.auth) return;
+    try {
+      await signOut(fbServices.auth);
+      await signInAnonymously(fbServices.auth);
+      setIsAdminAuthenticated(false);
+      setActiveView('home');
+      showToast("Anda telah log keluar dari panel Admin.", "success");
+    } catch (error) {
+      showToast("Ralat semasa log keluar.", "error");
+    }
+  };
+
+  const handleImageFileUpload = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (!file.type.startsWith('image/')) {
+      showToast("Sila pilih fail gambar yang sah (JPG, PNG, WebP).", "error");
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        const MAX_WIDTH = 800;
+        const scale = MAX_WIDTH / img.width;
+        canvas.width = img.width > MAX_WIDTH ? MAX_WIDTH : img.width;
+        canvas.height = img.width > MAX_WIDTH ? img.height * scale : img.height;
+
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.82);
+        setFormData(prev => ({ ...prev, coverImage: compressedDataUrl }));
+        showToast("Gambar berjaya dimuat naik dan diproses!", "success");
+      };
+      img.src = event.target.result;
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const openAddGameModal = () => {
+    setEditingGame(null);
+    setFormData({
+      title: '',
+      url: '',
+      year: 1,
+      subject: 'Sains',
+      topic: '',
+      description: '',
+      coverImage: '',
+      featured: false,
+      popular: false,
+      active: true,
+      tagsInput: ''
+    });
+    setIsFormOpen(true);
+  };
+
+  const openEditGameModal = (game) => {
+    setEditingGame(game);
+    setFormData({
+      title: game.title || '',
+      url: game.url || '',
+      year: game.year || 1,
+      subject: game.subject || 'Sains',
+      topic: game.topic || '',
+      description: game.description || '',
+      coverImage: game.coverImage || '',
+      featured: Boolean(game.featured),
+      popular: Boolean(game.popular),
+      active: game.active !== false,
+      tagsInput: Array.isArray(game.tags) ? game.tags.join(', ') : ''
+    });
+    setIsFormOpen(true);
+  };
+
+  const generateSlug = (text) => {
+    return text
+      .toLowerCase()
+      .replace(/[^a-z0-9\s-]/g, '')
+      .trim()
+      .replace(/\s+/g, '-');
+  };
+
+  const handleSaveGame = async (e) => {
+    e.preventDefault();
+    if (!fbServices.ok || !fbServices.db || !isAdminAuthenticated) {
+      showToast("Akses ditolak. Sila pastikan anda log masuk sebagai Admin.", "error");
+      return;
+    }
+
+    if (!formData.title.trim() || !formData.url.trim()) {
+      showToast("Nama Game dan URL Game wajib diisi!", "error");
+      return;
+    }
+
+    let cleanUrl = formData.url.trim();
+    if (!cleanUrl.startsWith('http://') && !cleanUrl.startsWith('https://')) {
+      cleanUrl = 'https://' + cleanUrl;
+    }
+
+    const tagsArray = formData.tagsInput
+      .split(',')
+      .map(t => t.trim())
+      .filter(Boolean);
+
+    const payload = {
+      title: formData.title.trim(),
+      slug: generateSlug(formData.title),
+      url: cleanUrl,
+      year: Number(formData.year),
+      subject: formData.subject,
+      topic: formData.topic.trim(),
+      description: formData.description.trim(),
+      coverImage: formData.coverImage.trim(),
+      featured: Boolean(formData.featured),
+      popular: Boolean(formData.popular),
+      active: Boolean(formData.active),
+      tags: tagsArray,
+      isDemo: false,
+      updatedAt: serverTimestamp()
+    };
+
+    try {
+      const gamesColRef = collection(fbServices.db, 'artifacts', appId, 'public', 'data', 'games');
+      if (editingGame && editingGame.id) {
+        const docRef = doc(fbServices.db, 'artifacts', appId, 'public', 'data', 'games', editingGame.id);
+        await updateDoc(docRef, payload);
+        showToast("Maklumat permainan berjaya dikemas kini!", "success");
+      } else {
+        await addDoc(gamesColRef, {
+          ...payload,
+          clicks: 0,
+          createdAt: serverTimestamp()
+        });
+        showToast("Permainan baharu berjaya diterbitkan ke Hub!", "success");
+      }
+      setIsFormOpen(false);
+    } catch (error) {
+      console.error("Ralat menyimpan game:", error);
+      showToast("Gagal menyimpan data ke Firestore. Semak kebenaran Admin di Firestore Rules.", "error");
+    }
+  };
+
+  const handleToggleGameFlag = async (game, field) => {
+    if (!fbServices.ok || !fbServices.db || !isAdminAuthenticated) return;
+    try {
+      const docRef = doc(fbServices.db, 'artifacts', appId, 'public', 'data', 'games', game.id);
+      await updateDoc(docRef, {
+        [field]: !game[field],
+        updatedAt: serverTimestamp()
+      });
+      showToast(`Status ${field} dikemas kini.`, "success");
+    } catch (err) {
+      showToast("Gagal mengemas kini status.", "error");
+    }
+  };
+
+  const confirmDeleteGame = (game) => {
+    setConfirmDialog({
+      open: true,
+      title: 'Padam Permainan Ini?',
+      message: `Adakah anda pasti mahu memadam "${game.title}" secara kekal daripada pangkalan data? Tindakan ini tidak boleh dikembalikan.`,
+      onConfirm: async () => {
+        try {
+          const docRef = doc(fbServices.db, 'artifacts', appId, 'public', 'data', 'games', game.id);
+          await deleteDoc(docRef);
+          showToast("Permainan berjaya dipadam.", "success");
+        } catch (err) {
+          showToast("Gagal memadam permainan.", "error");
+        } finally {
+          setConfirmDialog({ open: false, title: '', message: '', onConfirm: null });
+        }
+      }
+    });
+  };
+
+  const handleSeedSampleGames = async () => {
+    if (!fbServices.ok || !fbServices.db || !isAdminAuthenticated) return;
+    try {
+      const gamesColRef = collection(fbServices.db, 'artifacts', appId, 'public', 'data', 'games');
+      for (const item of SAMPLE_SEED_GAMES) {
+        await addDoc(gamesColRef, {
+          ...item,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp()
+        });
+      }
+      showToast("7 permainan contoh berjaya dimasukkan ke dalam Firebase!", "success");
+    } catch (err) {
+      showToast("Gagal memasukkan data contoh. Pastikan Firestore Rules sudah di-Publish.", "error");
+    }
+  };
+
+  const analyticsStats = useMemo(() => {
+    const totalGames = games.length;
+    const activeCount = games.filter(g => g.active !== false).length;
+    const totalClicks = games.reduce((sum, g) => sum + (g.clicks || 0), 0);
+
+    const byYear = YEARS.map(y => ({
+      name: y.label,
+      jumlah: games.filter(g => Number(g.year) === y.year).length
+    }));
+
+    const bySubject = SUBJECTS.map(s => ({
+      name: s.name,
+      jumlah: games.filter(g => g.subject === s.name).length,
+      color: s.hex
+    }));
+
+    const sortedByClicks = [...games].sort((a, b) => (b.clicks || 0) - (a.clicks || 0));
+    const mostPlayed = sortedByClicks[0] || null;
+    const leastPlayed = sortedByClicks.length > 0 ? sortedByClicks[sortedByClicks.length - 1] : null;
+
+    return {
+      totalGames,
+      activeCount,
+      totalClicks,
+      byYear,
+      bySubject,
+      mostPlayed,
+      leastPlayed
+    };
+  }, [games]);
+
+  return (
+    <div className="min-h-screen bg-slate-50 text-slate-900 font-sans flex flex-col">
+      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200/80 shadow-xs">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="flex items-center justify-between h-18 py-3">
+            <button 
+              onClick={() => { setActiveView('home'); window.scrollTo(0, 0); }}
+              className="flex items-center gap-3 text-left group focus:outline-none"
+            >
+              <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-slate-900 via-blue-900 to-indigo-800 flex items-center justify-center text-white shadow-md group-hover:scale-105 transition-transform">
+                <Gamepad2 className="w-6 h-6 text-amber-400" />
+              </div>
+              <div>
+                <span className="block text-lg sm:text-xl font-black tracking-tight text-slate-900 leading-none">
+                  EDU GAME <span className="text-blue-700">HUB</span>
+                </span>
+                <span className="text-[11px] font-medium text-slate-500 hidden sm:block">
+                  Satu Hub. Semua Game. Pembelajaran Tanpa Had.
+                </span>
+              </div>
+            </button>
+
+            <nav className="hidden lg:flex items-center gap-1">
+              <button
+                onClick={() => setActiveView('home')}
+                className={`px-3.5 py-2 rounded-xl text-sm font-semibold transition-colors ${
+                  activeView === 'home' ? 'bg-blue-50 text-blue-800' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                }`}
+              >
+                Home
+              </button>
+              <button
+                onClick={() => { clearFilters(); setActiveView('library'); }}
+                className={`px-3.5 py-2 rounded-xl text-sm font-semibold transition-colors ${
+                  activeView === 'library' && selectedYear === 'all' && selectedSubject === 'all' 
+                    ? 'bg-blue-50 text-blue-800' 
+                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                }`}
+              >
+                Semua Game
+              </button>
+              <button
+                onClick={() => {
+                  setActiveView('home');
+                  setTimeout(() => document.getElementById('section-tahun')?.scrollIntoView({ behavior: 'smooth' }), 100);
+                }}
+                className="px-3.5 py-2 rounded-xl text-sm font-semibold text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-colors"
+              >
+                Mengikut Tahun
+              </button>
+              <button
+                onClick={() => {
+                  setActiveView('home');
+                  setTimeout(() => document.getElementById('section-subjek')?.scrollIntoView({ behavior: 'smooth' }), 100);
+                }}
+                className="px-3.5 py-2 rounded-xl text-sm font-semibold text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition-colors"
+              >
+                Mengikut Subjek
+              </button>
+              <button
+                onClick={() => setActiveView('about')}
+                className={`px-3.5 py-2 rounded-xl text-sm font-semibold transition-colors ${
+                  activeView === 'about' ? 'bg-blue-50 text-blue-800' : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                }`}
+              >
+                Tentang Kami
+              </button>
+            </nav>
+
+            <div className="flex items-center gap-2.5">
+              <button
+                onClick={() => setActiveView('admin')}
+                className={`px-4 py-2.5 rounded-xl text-sm font-bold flex items-center gap-2 transition-all shadow-xs ${
+                  activeView === 'admin'
+                    ? 'bg-amber-400 text-slate-950'
+                    : isAdminAuthenticated
+                    ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                    : 'bg-slate-900 text-white hover:bg-blue-900'
+                }`}
+              >
+                <ShieldCheck className="w-4 h-4" />
+                <span>{isAdminAuthenticated ? 'Panel Admin' : 'Admin Login'}</span>
+              </button>
+
+              <button
+                onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+                className="lg:hidden p-2.5 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-100"
+                aria-label="Menu Navigasi"
+              >
+                {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {mobileMenuOpen && (
+          <div className="lg:hidden bg-white border-t border-slate-200 px-4 pt-3 pb-5 space-y-1.5 shadow-lg">
+            <button
+              onClick={() => { setActiveView('home'); setMobileMenuOpen(false); }}
+              className="block w-full text-left px-4 py-2.5 rounded-xl font-semibold text-slate-700 hover:bg-slate-100"
+            >
+              Home
+            </button>
+            <button
+              onClick={() => { clearFilters(); setActiveView('library'); setMobileMenuOpen(false); }}
+              className="block w-full text-left px-4 py-2.5 rounded-xl font-semibold text-slate-700 hover:bg-slate-100"
+            >
+              Semua Game
+            </button>
+            <button
+              onClick={() => {
+                setActiveView('home');
+                setMobileMenuOpen(false);
+                setTimeout(() => document.getElementById('section-tahun')?.scrollIntoView({ behavior: 'smooth' }), 100);
+              }}
+              className="block w-full text-left px-4 py-2.5 rounded-xl font-semibold text-slate-700 hover:bg-slate-100"
+            >
+              Mengikut Tahun
+            </button>
+            <button
+              onClick={() => {
+                setActiveView('home');
+                setMobileMenuOpen(false);
+                setTimeout(() => document.getElementById('section-subjek')?.scrollIntoView({ behavior: 'smooth' }), 100);
+              }}
+              className="block w-full text-left px-4 py-2.5 rounded-xl font-semibold text-slate-700 hover:bg-slate-100"
+            >
+              Mengikut Subjek
+            </button>
+            <button
+              onClick={() => { setActiveView('about'); setMobileMenuOpen(false); }}
+              className="block w-full text-left px-4 py-2.5 rounded-xl font-semibold text-slate-700 hover:bg-slate-100"
+            >
+              Tentang Kami
+            </button>
+          </div>
+        )}
+      </header>
+
+      <main className="flex-1">
+        {activeView === 'home' && (
+          <div>
+            <section className="relative overflow-hidden bg-gradient-to-b from-slate-900 via-blue-950 to-slate-900 text-white py-16 sm:py-22">
+              <div className="absolute inset-0 overflow-hidden pointer-events-none">
+                <div className="absolute -top-24 -right-24 w-96 h-96 rounded-full bg-blue-500/20 blur-3xl" />
+                <div className="absolute bottom-0 left-10 w-80 h-80 rounded-full bg-amber-400/10 blur-3xl" />
+              </div>
+
+              <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                <div className="grid lg:grid-cols-12 gap-10 items-center">
+                  <div className="lg:col-span-7 text-center lg:text-left">
+                    <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/10 border border-white/15 text-amber-300 text-xs font-bold mb-6 backdrop-blur-xs">
+                      <Sparkles className="w-4 h-4" />
+                      <span>Platform Direktori Permainan Pendidikan Sekolah Rendah</span>
+                    </div>
+
+                    <h1 className="text-3xl sm:text-5xl lg:text-6xl font-black tracking-tight leading-tight mb-5">
+                      Semua Game Pendidikan Dalam <span className="text-transparent bg-clip-text bg-gradient-to-r from-amber-300 to-amber-500">Satu Platform!</span>
+                    </h1>
+
+                    <p className="text-base sm:text-lg text-blue-100/90 max-w-2xl mx-auto lg:mx-0 mb-8 leading-relaxed">
+                      Terokai koleksi permainan interaktif yang menyeronokkan untuk membantu murid menguasai pelbagai subjek sekolah rendah.
+                    </p>
+
+                    <form 
+                      onSubmit={(e) => { e.preventDefault(); setActiveView('library'); }}
+                      className="max-w-2xl mx-auto lg:mx-0 mb-10"
+                    >
+                      <div className="flex flex-col sm:flex-row items-stretch sm:items-center bg-white rounded-2xl p-2 shadow-2xl border border-white/20 gap-2">
+                        <div className="flex items-center flex-1 px-3">
+                          <Search className="w-5 h-5 text-slate-400 shrink-0 mr-3" />
+                          <input
+                            type="text"
+                            value={searchQuery}
+                            onChange={(e) => setSearchQuery(e.target.value)}
+                            placeholder="Cari permainan, subjek atau tahun..."
+                            className="w-full py-2.5 text-slate-900 placeholder-slate-400 text-sm sm:text-base focus:outline-none"
+                          />
+                          {searchQuery && (
+                            <button 
+                              type="button" 
+                              onClick={() => setSearchQuery('')}
+                              className="text-slate-400 hover:text-slate-600 p-1"
+                            >
+                              <X className="w-4 h-4" />
+                            </button>
+                          )}
+                        </div>
+                        <button
+                          type="submit"
+                          className="px-6 py-3.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white font-bold text-sm transition-colors shrink-0 shadow-md"
+                        >
+                          Cari Game
+                        </button>
+                      </div>
+                    </form>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4 max-w-2xl mx-auto lg:mx-0">
+                      <div className="bg-white/10 backdrop-blur-xs border border-white/10 rounded-2xl p-3.5 text-center">
+                        <div className="text-2xl sm:text-3xl font-black text-amber-400">
+                          {loading ? '...' : publicActiveGames.length}
+                        </div>
+                        <div className="text-xs font-medium text-blue-100 mt-0.5">Jumlah Game</div>
+                      </div>
+                      <div className="bg-white/10 backdrop-blur-xs border border-white/10 rounded-2xl p-3.5 text-center">
+                        <div className="text-2xl sm:text-3xl font-black text-emerald-400">
+                          {SUBJECTS.length}
+                        </div>
+                        <div className="text-xs font-medium text-blue-100 mt-0.5">Jumlah Subjek</div>
+                      </div>
+                      <div className="bg-white/10 backdrop-blur-xs border border-white/10 rounded-2xl p-3.5 text-center">
+                        <div className="text-2xl sm:text-3xl font-black text-sky-400">
+                          {new Set(publicActiveGames.map(g => g.topic).filter(Boolean)).size || 6}
+                        </div>
+                        <div className="text-xs font-medium text-blue-100 mt-0.5">Kategori Topik</div>
+                      </div>
+                      <div className="bg-white/10 backdrop-blur-xs border border-white/10 rounded-2xl p-3.5 text-center">
+                        <div className="text-2xl sm:text-3xl font-black text-rose-400">
+                          6
+                        </div>
+                        <div className="text-xs font-medium text-blue-100 mt-0.5">Tahun Pembelajaran</div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="lg:col-span-5 flex justify-center">
+                    <div className="relative w-full max-w-md">
+                      <div className="bg-gradient-to-tr from-blue-600/30 to-indigo-500/30 rounded-3xl p-6 border border-white/15 backdrop-blur-md shadow-2xl">
+                        <svg viewBox="0 0 400 320" className="w-full h-auto drop-shadow-lg" fill="none" xmlns="http://www.w3.org/2000/svg">
+                          <rect x="30" y="30" width="340" height="240" rx="24" fill="#1E293B" stroke="#38BDF8" strokeWidth="2" strokeOpacity="0.4"/>
+                          <circle cx="65" cy="58" r="7" fill="#F43F5E"/>
+                          <circle cx="88" cy="58" r="7" fill="#FBBF24"/>
+                          <circle cx="111" cy="58" r="7" fill="#10B981"/>
+                          
+                          <rect x="60" y="90" width="120" height="75" rx="14" fill="#2563EB" fillOpacity="0.3" stroke="#60A5FA" strokeWidth="1.5"/>
+                          <text x="120" y="135" textAnchor="middle" fontSize="34">🎮</text>
+                          
+                          <rect x="200" y="90" width="140" height="75" rx="14" fill="#059669" fillOpacity="0.3" stroke="#34D399" strokeWidth="1.5"/>
+                          <text x="270" y="135" textAnchor="middle" fontSize="34">🔬</text>
+                          
+                          <rect x="60" y="180" width="140" height="65" rx="14" fill="#D97706" fillOpacity="0.3" stroke="#FBBF24" strokeWidth="1.5"/>
+                          <text x="130" y="220" textAnchor="middle" fontSize="30">📐</text>
+                          
+                          <rect x="215" y="180" width="125" height="65" rx="14" fill="#7C3AED" fillOpacity="0.3" stroke="#A78BFA" strokeWidth="1.5"/>
+                          <text x="277" y="220" textAnchor="middle" fontSize="30">🏆</text>
+
+                          <rect x="115" y="255" width="170" height="36" rx="18" fill="#F59E0B"/>
+                          <text x="200" y="278" textAnchor="middle" fill="#0F172A" fontSize="13" fontWeight="bold" fontFamily="sans-serif">
+                            BELAJAR SAMBIL BERMAIN
+                          </text>
+                        </svg>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section id="section-tahun" className="py-16 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+              <div className="flex flex-col sm:flex-row sm:items-end justify-between mb-8 gap-4">
+                <div>
+                  <span className="text-xs font-bold uppercase tracking-wider text-blue-700 bg-blue-50 px-3 py-1 rounded-full">
+                    Tahap Pembelajaran
+                  </span>
+                  <h2 className="text-2xl sm:text-3xl font-black text-slate-900 mt-2">
+                    Pilih Mengikut Tahun
+                  </h2>
+                  <p className="text-slate-600 text-sm sm:text-base mt-1">
+                    Akses pantas koleksi permainan mengikut silibus Tahun 1 hingga Tahun 6.
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+                {YEARS.map((item) => {
+                  const count = publicActiveGames.filter(g => Number(g.year) === item.year).length;
+                  return (
+                    <div 
+                      key={item.year}
+                      className="group bg-white rounded-2xl border border-slate-200/90 p-5 shadow-xs hover:shadow-lg transition-all flex items-center justify-between"
+                    >
+                      <div className="flex items-center gap-4">
+                        <div className={`w-14 h-14 rounded-2xl bg-gradient-to-br ${item.color} text-white flex flex-col items-center justify-center shadow-md group-hover:scale-105 transition-transform`}>
+                          <span className="text-[10px] font-bold uppercase opacity-85">Tahun</span>
+                          <span className="text-2xl font-black leading-none">{item.year}</span>
+                        </div>
+                        <div>
+                          <h3 className="text-lg font-bold text-slate-900">{item.label}</h3>
+                          <p className="text-xs text-slate-500 mb-1.5">Murid {item.age}</p>
+                          <span className={`inline-block text-xs font-bold px-2.5 py-0.5 rounded-full border ${item.light}`}>
+                            {loading ? '...' : `${count} Game Tersedia`}
+                          </span>
+                        </div>
+                      </div>
+
+                      <button
+                        onClick={() => navigateToFilteredLibrary({ year: item.year })}
+                        className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-900 text-slate-800 hover:text-white text-xs font-bold flex items-center gap-1.5 transition-colors"
+                      >
+                        <span>Lihat Game</span>
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+
+            <section id="section-subjek" className="py-16 bg-white border-y border-slate-200/70">
+              <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                <div className="text-center max-w-2xl mx-auto mb-10">
+                  <span className="text-xs font-bold uppercase tracking-wider text-indigo-700 bg-indigo-50 px-3 py-1 rounded-full">
+                    Kurikulum Standard
+                  </span>
+                  <h2 className="text-2xl sm:text-3xl font-black text-slate-900 mt-2">
+                    Terokai Mengikut Subjek
+                  </h2>
+                  <p className="text-slate-600 text-sm sm:text-base mt-1">
+                    Klik pada mana-mana subjek di bawah untuk menapis permainan yang berkaitan.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                  {SUBJECTS.map((subj) => {
+                    const count = publicActiveGames.filter(g => g.subject === subj.name).length;
+                    return (
+                      <button
+                        key={subj.name}
+                        onClick={() => navigateToFilteredLibrary({ subject: subj.name })}
+                        className={`text-left group p-6 rounded-2xl border ${subj.border} ${subj.bg} hover:shadow-lg transition-all flex flex-col justify-between`}
+                      >
+                        <div>
+                          <div className="flex items-center justify-between mb-4">
+                            <span className="text-4xl p-3 bg-white rounded-2xl shadow-xs group-hover:scale-110 transition-transform">
+                              {subj.icon}
+                            </span>
+                            <span className={`px-3 py-1 rounded-full text-xs font-bold ${subj.badge}`}>
+                              {loading ? '...' : `${count} Game`}
+                            </span>
+                          </div>
+                          <h3 className={`text-xl font-black ${subj.text} mb-1.5`}>
+                            {subj.name}
+                          </h3>
+                          <p className="text-sm text-slate-600">
+                            {subj.desc}
+                          </p>
+                        </div>
+
+                        <div className={`mt-5 pt-3 border-t ${subj.border} flex items-center justify-between text-xs font-bold ${subj.text}`}>
+                          <span>Tapis subjek ini</span>
+                          <ChevronRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </section>
+
+            <section className="py-16 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+              <div className="flex flex-col sm:flex-row sm:items-end justify-between mb-8 gap-4">
+                <div>
+                  <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-amber-800 bg-amber-100 px-3 py-1 rounded-full">
+                    <Sparkles className="w-3.5 h-3.5" /> Pilihan Editor
+                  </span>
+                  <h2 className="text-2xl sm:text-3xl font-black text-slate-900 mt-2">
+                    Permainan Pilihan Utama
+                  </h2>
+                  <p className="text-slate-600 text-sm sm:text-base mt-1">
+                    Koleksi permainan pendidikan terbaik dan paling digemari murid.
+                  </p>
+                </div>
+
+                <button
+                  onClick={() => { clearFilters(); setActiveView('library'); }}
+                  className="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-blue-800 text-white text-sm font-bold inline-flex items-center gap-2 self-start sm:self-auto transition-colors"
+                >
+                  <span>Lihat Semua Game</span>
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+
+              {loading ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                  {[1, 2, 3].map(n => <GameCardSkeleton key={n} />)}
+                </div>
+              ) : dbError ? (
+                <div className="bg-rose-50 border border-rose-200 rounded-2xl p-8 text-center">
+                  <AlertCircle className="w-10 h-10 text-rose-600 mx-auto mb-3" />
+                  <h3 className="text-lg font-bold text-rose-900">Ralat Sambungan Pangkalan Data</h3>
+                  <p className="text-sm text-rose-700 mt-1">{dbError}</p>
+                </div>
+              ) : featuredGames.length > 0 ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                  {featuredGames.slice(0, 6).map(game => (
+                    <GameCard 
+                      key={game.id} 
+                      game={game} 
+                      onPlayClick={handlePlayGameClick} 
+                    />
+                  ))}
+                </div>
+              ) : (
+                <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center">
+                  <Gamepad2 className="w-12 h-12 text-slate-300 mx-auto mb-3" />
+                  <h3 className="text-lg font-bold text-slate-800">Belum Ada Permainan Pilihan</h3>
+                  <p className="text-sm text-slate-500 max-w-md mx-auto mt-1">
+                    Log masuk ke <strong>Panel Admin</strong> untuk menambah permainan atau menjana 7 data contoh ujian!
+                  </p>
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+
+        {activeView === 'library' && (
+          <section className="py-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div className="mb-8">
+              <h1 className="text-3xl font-black text-slate-900">Direktori Semua Permainan</h1>
+              <p className="text-slate-600 mt-1">
+                Cari, tapis dan lancarkan permainan pendidikan terus ke laman web rasmi permainan.
+              </p>
+            </div>
+
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs mb-8 space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
+                <div className="md:col-span-5 relative">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Cari nama game atau kata kunci..."
+                    className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-blue-600 focus:border-blue-600 outline-none"
+                  />
+                </div>
+
+                <div className="md:col-span-2">
+                  <select
+                    value={selectedYear}
+                    onChange={(e) => setSelectedYear(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white focus:ring-2 focus:ring-blue-600 outline-none"
+                  >
+                    <option value="all">Semua Tahun</option>
+                    {YEARS.map(y => (
+                      <option key={y.year} value={y.year}>{y.label}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="md:col-span-3">
+                  <select
+                    value={selectedSubject}
+                    onChange={(e) => setSelectedSubject(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white focus:ring-2 focus:ring-blue-600 outline-none"
+                  >
+                    <option value="all">Semua Subjek</option>
+                    {SUBJECTS.map(s => (
+                      <option key={s.name} value={s.name}>{s.name}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="md:col-span-2">
+                  <select
+                    value={sortBy}
+                    onChange={(e) => setSortBy(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm bg-white focus:ring-2 focus:ring-blue-600 outline-none"
+                  >
+                    <option value="newest">Terbaharu</option>
+                    <option value="popular">Paling Popular</option>
+                    <option value="az">Abjad A–Z</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-100">
+                <div className="flex flex-wrap items-center gap-3 flex-1">
+                  <input
+                    type="text"
+                    value={selectedTopic}
+                    onChange={(e) => setSelectedTopic(e.target.value)}
+                    placeholder="Tapis mengikut topik..."
+                    className="px-3.5 py-1.5 rounded-lg border border-slate-200 text-xs sm:text-sm focus:border-blue-500 outline-none"
+                  />
+
+                  <label className="inline-flex items-center gap-2 cursor-pointer text-xs sm:text-sm font-semibold text-slate-700 bg-amber-50 px-3 py-1.5 rounded-lg border border-amber-200">
+                    <input
+                      type="checkbox"
+                      checked={onlyFeatured}
+                      onChange={(e) => setOnlyFeatured(e.target.checked)}
+                      className="rounded text-amber-600 focus:ring-amber-500"
+                    />
+                    <span>Permainan Pilihan Sahaja</span>
+                  </label>
+                </div>
+
+                <div className="flex items-center gap-3">
+                  <span className="text-xs font-semibold text-slate-500">
+                    Menunjukkan {filteredGames.length} permainan
+                  </span>
+                  {(searchQuery || selectedYear !== 'all' || selectedSubject !== 'all' || selectedTopic || onlyFeatured) && (
+                    <button
+                      onClick={clearFilters}
+                      className="text-xs font-bold text-rose-600 hover:text-rose-700 flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-50"
+                    >
+                      <X className="w-3.5 h-3.5" /> Reset Penapis
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {loading ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                {[1, 2, 3, 4, 5, 6].map(n => <GameCardSkeleton key={n} />)}
+              </div>
+            ) : filteredGames.length > 0 ? (
+              <>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                  {filteredGames.slice(0, visibleCount).map(game => (
+                    <GameCard 
+                      key={game.id} 
+                      game={game} 
+                      onPlayClick={handlePlayGameClick} 
+                    />
+                  ))}
+                </div>
+
+                {visibleCount < filteredGames.length && (
+                  <div className="mt-10 text-center">
+                    <button
+                      onClick={() => setVisibleCount(prev => prev + 6)}
+                      className="px-6 py-3 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 font-bold text-sm shadow-xs transition-colors"
+                    >
+                      Muatkan Lagi ({filteredGames.length - visibleCount} baki permainan)
+                    </button>
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center">
+                <Search className="w-12 h-12 text-slate-300 mx-auto mb-3" />
+                <h3 className="text-lg font-bold text-slate-900">Tiada Permainan Dijumpai</h3>
+                <p className="text-sm text-slate-500 max-w-md mx-auto mt-1 mb-5">
+                  Tiada permainan yang sepadan dengan kriteria carian atau penapis anda buat masa ini.
+                </p>
+                <button
+                  onClick={clearFilters}
+                  className="px-5 py-2.5 rounded-xl bg-blue-700 text-white text-sm font-bold hover:bg-blue-800"
+                >
+                  Paparkan Semua Permainan
+                </button>
+              </div>
+            )}
+          </section>
+        )}
+
+        {activeView === 'about' && (
+          <section className="py-14 max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div className="bg-white rounded-3xl border border-slate-200 p-8 sm:p-12 shadow-xs">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-50 text-blue-700 text-xs font-bold mb-4">
+                <Info className="w-4 h-4" /> Mengenai Platform
+              </div>
+              <h1 className="text-3xl sm:text-4xl font-black text-slate-900 mb-4">
+                EDU GAME HUB
+              </h1>
+              <p className="text-lg text-slate-600 leading-relaxed mb-6">
+                <strong>EDU GAME HUB</strong> ialah pusat sehenti digital yang menghimpunkan pelbagai aplikasi permainan pendidikan interaktif bagi murid sekolah rendah (Tahun 1 hingga Tahun 6).
+              </p>
+
+              <div className="grid sm:grid-cols-2 gap-6 my-8">
+                <div className="p-5 rounded-2xl bg-slate-50 border border-slate-200/80">
+                  <h3 className="font-bold text-slate-900 mb-2 flex items-center gap-2">
+                    <Sparkles className="w-5 h-5 text-amber-500" /> Akses Terus & Pantas
+                  </h3>
+                  <p className="text-sm text-slate-600">
+                    Setiap permainan mempunyai pautan rasmi tersendiri dan dibuka terus dalam tab baharu untuk prestasi optimum tanpa sekatan iframe.
+                  </p>
+                </div>
+                <div className="p-5 rounded-2xl bg-slate-50 border border-slate-200/80">
+                  <h3 className="font-bold text-slate-900 mb-2 flex items-center gap-2">
+                    <Layers className="w-5 h-5 text-blue-600" /> Tersusun Mengikut Silibus
+                  </h3>
+                  <p className="text-sm text-slate-600">
+                    Memudahkan guru, ibu bapa dan murid mencari bahan bantu mengajar digital mengikut Tahun, Subjek dan Topik pembelajaran.
+                  </p>
+                </div>
+              </div>
+
+              <button
+                onClick={() => setActiveView('library')}
+                className="px-6 py-3 rounded-xl bg-slate-900 hover:bg-blue-800 text-white font-bold text-sm transition-colors"
+              >
+                Mula Terokai Permainan
+              </button>
+            </div>
+          </section>
+        )}
+
+        {activeView === 'admin' && (
+          <section className="py-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            {!isAdminAuthenticated ? (
+              <div className="max-w-md mx-auto bg-white rounded-3xl border border-slate-200 p-8 shadow-lg mt-6">
+                <div className="w-14 h-14 rounded-2xl bg-slate-900 text-amber-400 flex items-center justify-center mx-auto mb-5 shadow-md">
+                  {resetMode ? <KeyRound className="w-8 h-8" /> : <ShieldCheck className="w-8 h-8" />}
+                </div>
+                <h1 className="text-2xl font-black text-center text-slate-900">
+                  {resetMode ? 'Tetapkan Semula Kata Laluan' : 'Log Masuk Pentadbir'}
+                </h1>
+                <p className="text-sm text-center text-slate-500 mt-1 mb-6">
+                  {resetMode
+                    ? 'Masukkan emel admin berdaftar anda. Firebase akan menghantar pautan rasmi untuk menetapkan kata laluan baharu.'
+                    : 'Hanya pentadbir berdaftar melalui Firebase Authentication boleh mengurus kandungan EDU GAME HUB.'}
+                </p>
+
+                {resetMode ? (
+                  <form onSubmit={handleForgotPassword} className="space-y-4">
+                    <div>
+                      <label className="block text-xs font-bold uppercase text-slate-700 mb-1.5">
+                        Emel Admin Berdaftar
+                      </label>
+                      <input
+                        type="email"
+                        required
+                        value={resetEmail}
+                        onChange={(e) => setResetEmail(e.target.value)}
+                        placeholder="admin@edugamehub.my"
+                        className="w-full px-4 py-3 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-blue-600 outline-none"
+                      />
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={resetLoading}
+                      className="w-full py-3.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white font-bold text-sm transition-colors shadow-md disabled:opacity-50"
+                    >
+                      {resetLoading ? 'Menghantar Emel...' : 'Hantar Pautan Reset Kata Laluan'}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setResetMode(false)}
+                      className="w-full py-2.5 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 font-bold text-xs transition-colors"
+                    >
+                      &larr; Kembali ke Log Masuk
+                    </button>
+                  </form>
+                ) : (
+                  <form onSubmit={handleAdminLogin} className="space-y-4">
+                    <div>
+                      <label className="block text-xs font-bold uppercase text-slate-700 mb-1.5">
+                        Emel Admin
+                      </label>
+                      <input
+                        type="email"
+                        required
+                        value={adminEmail}
+                        onChange={(e) => setAdminEmail(e.target.value)}
+                        placeholder="admin@edugamehub.my"
+                        className="w-full px-4 py-3 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-blue-600 outline-none"
+                      />
+                    </div>
+                    <div>
+                      <div className="flex items-center justify-between mb-1.5">
+                        <label className="block text-xs font-bold uppercase text-slate-700">
+                          Kata Laluan
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setResetEmail(adminEmail);
+                            setResetMode(true);
+                          }}
+                          className="text-xs font-bold text-blue-700 hover:text-blue-900 hover:underline"
+                        >
+                          Lupa Kata Laluan?
+                        </button>
+                      </div>
+                      <input
+                        type="password"
+                        required
+                        value={adminPassword}
+                        onChange={(e) => setAdminPassword(e.target.value)}
+                        placeholder="••••••••"
+                        className="w-full px-4 py-3 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-blue-600 outline-none"
+                      />
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={authLoading}
+                      className="w-full py-3.5 rounded-xl bg-slate-900 hover:bg-blue-800 text-white font-bold text-sm transition-colors shadow-md disabled:opacity-50"
+                    >
+                      {authLoading ? 'Mengesahkan...' : 'Log Masuk ke Dashboard'}
+                    </button>
+                  </form>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-8">
+                <div className="bg-white rounded-2xl border border-slate-200 p-6 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-xs">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">
+                        Admin Sah
+                      </span>
+                      <span className="text-xs text-slate-500">{user?.email}</span>
+                      <span className="text-slate-300 hidden sm:inline">|</span>
+                      <button
+                        type="button"
+                        onClick={() => setIsConfigModalOpen(true)}
+                        className="text-xs text-slate-500 hover:text-blue-700 flex items-center gap-1 font-medium"
+                        title="Konfigurasi Pangkalan Data Firebase"
+                      >
+                        <Database className="w-3.5 h-3.5 text-emerald-600" />
+                        <span>DB: <strong>{fbServices.app?.options?.projectId || 'edu-hub-hag'}</strong> (Tukar)</span>
+                      </button>
+                    </div>
+                    <h1 className="text-2xl sm:text-3xl font-black text-slate-900 mt-1">
+                      Dashboard Pengurusan EDU GAME HUB
+                    </h1>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button
+                      onClick={openAddGameModal}
+                      className="px-5 py-3 rounded-xl bg-blue-700 hover:bg-blue-800 text-white font-bold text-sm flex items-center gap-2 shadow-md transition-all"
+                    >
+                      <Plus className="w-5 h-5" />
+                      <span>TAMBAH GAME</span>
+                    </button>
+
+                    <button
+                      onClick={handleAdminLogout}
+                      className="px-4 py-3 rounded-xl bg-slate-100 hover:bg-rose-50 text-slate-700 hover:text-rose-700 font-bold text-sm flex items-center gap-2 transition-colors"
+                    >
+                      <LogOut className="w-4 h-4" />
+                      <span>Log Keluar</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 border-b border-slate-200 pb-1">
+                  <button
+                    onClick={() => setAdminTab('games')}
+                    className={`px-5 py-2.5 rounded-t-xl font-bold text-sm flex items-center gap-2 transition-colors ${
+                      adminTab === 'games' 
+                        ? 'bg-slate-900 text-white' 
+                        : 'text-slate-600 hover:bg-slate-200/70'
+                    }`}
+                  >
+                    <LayoutDashboard className="w-4 h-4" />
+                    <span>Senarai & Pengurusan Game ({games.length})</span>
+                  </button>
+                  <button
+                    onClick={() => setAdminTab('analytics')}
+                    className={`px-5 py-2.5 rounded-t-xl font-bold text-sm flex items-center gap-2 transition-colors ${
+                      adminTab === 'analytics' 
+                        ? 'bg-slate-900 text-white' 
+                        : 'text-slate-600 hover:bg-slate-200/70'
+                    }`}
+                  >
+                    <BarChart3 className="w-4 h-4" />
+                    <span>Statistik & Analitik</span>
+                  </button>
+                </div>
+
+                {adminTab === 'games' && (
+                  <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+                    {games.length === 0 ? (
+                      <div className="p-12 text-center">
+                        <Gamepad2 className="w-14 h-14 text-slate-300 mx-auto mb-3" />
+                        <h3 className="text-lg font-bold text-slate-900">Pangkalan Data Masih Kosong</h3>
+                        <p className="text-sm text-slate-500 max-w-md mx-auto mt-1 mb-6">
+                          Klik butang <strong>+ TAMBAH GAME</strong> untuk memasukkan permainan sebenar, atau jana 7 data contoh untuk menguji sistem.
+                        </p>
+                        <div className="flex flex-wrap justify-center gap-3">
+                          <button
+                            onClick={openAddGameModal}
+                            className="px-5 py-2.5 rounded-xl bg-blue-700 text-white font-bold text-sm"
+                          >
+                            + Tambah Game Pertama
+                          </button>
+                          <button
+                            onClick={handleSeedSampleGames}
+                            className="px-5 py-2.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold text-sm"
+                          >
+                            Jana 7 Data Contoh Ujian
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left border-collapse">
+                          <thead>
+                            <tr className="bg-slate-50 border-b border-slate-200 text-xs font-bold uppercase text-slate-500">
+                              <th className="py-4 px-5">Permainan</th>
+                              <th className="py-4 px-4">Tahun & Subjek</th>
+                              <th className="py-4 px-4 text-center">Klik</th>
+                              <th className="py-4 px-4 text-center">Label</th>
+                              <th className="py-4 px-4 text-center">Status</th>
+                              <th className="py-4 px-5 text-right">Tindakan</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100 text-sm">
+                            {games.map((game) => (
+                              <tr key={game.id} className="hover:bg-slate-50/80 transition-colors">
+                                <td className="py-4 px-5">
+                                  <div className="flex items-center gap-3.5">
+                                    <div className="w-14 h-12 rounded-lg overflow-hidden bg-slate-100 shrink-0 border border-slate-200">
+                                      <GameCoverImage 
+                                        src={game.coverImage} 
+                                        alt={game.title} 
+                                        subject={game.subject} 
+                                        className="w-full h-full object-cover"
+                                      />
+                                    </div>
+                                    <div>
+                                      <div className="font-bold text-slate-900 line-clamp-1">
+                                        {game.title}
+                                      </div>
+                                      <a 
+                                        href={game.url} 
+                                        target="_blank" 
+                                        rel="noopener noreferrer"
+                                        className="text-xs text-blue-600 hover:underline flex items-center gap-1 mt-0.5 max-w-xs truncate"
+                                      >
+                                        <span>{game.url}</span>
+                                        <ExternalLink className="w-3 h-3 shrink-0" />
+                                      </a>
+                                    </div>
+                                  </div>
+                                </td>
+
+                                <td className="py-4 px-4">
+                                  <span className="inline-block px-2 py-0.5 rounded bg-slate-900 text-white text-xs font-bold mr-1.5">
+                                    T{game.year}
+                                  </span>
+                                  <span className="font-semibold text-slate-700">{game.subject}</span>
+                                  {game.topic && (
+                                    <div className="text-xs text-slate-500 mt-0.5">{game.topic}</div>
+                                  )}
+                                </td>
+
+                                <td className="py-4 px-4 text-center font-bold text-slate-800">
+                                  {(game.clicks || 0).toLocaleString()}
+                                </td>
+
+                                <td className="py-4 px-4">
+                                  <div className="flex items-center justify-center gap-1.5">
+                                    <button
+                                      onClick={() => handleToggleGameFlag(game, 'featured')}
+                                      title="Tetapkan sebagai Pilihan (Featured)"
+                                      className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-colors ${
+                                        game.featured 
+                                          ? 'bg-amber-400 text-slate-950' 
+                                          : 'bg-slate-100 text-slate-400 hover:text-slate-700'
+                                      }`}
+                                    >
+                                      Pilihan
+                                    </button>
+                                    <button
+                                      onClick={() => handleToggleGameFlag(game, 'popular')}
+                                      title="Tetapkan sebagai Popular"
+                                      className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-colors ${
+                                        game.popular 
+                                          ? 'bg-rose-500 text-white' 
+                                          : 'bg-slate-100 text-slate-400 hover:text-slate-700'
+                                      }`}
+                                    >
+                                      Popular
+                                    </button>
+                                  </div>
+                                </td>
+
+                                <td className="py-4 px-4 text-center">
+                                  <button
+                                    onClick={() => handleToggleGameFlag(game, 'active')}
+                                    className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-bold ${
+                                      game.active !== false
+                                        ? 'bg-emerald-100 text-emerald-800'
+                                        : 'bg-slate-200 text-slate-600'
+                                    }`}
+                                  >
+                                    {game.active !== false ? (
+                                      <><Eye className="w-3.5 h-3.5" /> Aktif</>
+                                    ) : (
+                                      <><EyeOff className="w-3.5 h-3.5" /> Nyahaktif</>
+                                    )}
+                                  </button>
+                                </td>
+
+                                <td className="py-4 px-5 text-right">
+                                  <div className="inline-flex items-center gap-2">
+                                    <button
+                                      onClick={() => openEditGameModal(game)}
+                                      className="p-2 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 transition-colors"
+                                      title="Edit Game"
+                                    >
+                                      <Edit3 className="w-4 h-4" />
+                                    </button>
+                                    <button
+                                      onClick={() => confirmDeleteGame(game)}
+                                      className="p-2 rounded-lg bg-rose-50 text-rose-700 hover:bg-rose-100 transition-colors"
+                                      title="Padam Game"
+                                    >
+                                      <Trash2 className="w-4 h-4" />
+                                    </button>
+                                  </div>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {adminTab === 'analytics' && (
+                  <div className="space-y-6">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+                      <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs">
+                        <div className="text-xs font-bold uppercase text-slate-400">Jumlah Keseluruhan Game</div>
+                        <div className="text-3xl font-black text-slate-900 mt-2">{analyticsStats.totalGames}</div>
+                        <div className="text-xs text-emerald-600 font-semibold mt-1">
+                          {analyticsStats.activeCount} permainan aktif
+                        </div>
+                      </div>
+
+                      <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs">
+                        <div className="text-xs font-bold uppercase text-slate-400">Jumlah Klik Keseluruhan</div>
+                        <div className="text-3xl font-black text-blue-700 mt-2">
+                          {analyticsStats.totalClicks.toLocaleString()}
+                        </div>
+                        <div className="text-xs text-slate-500 mt-1">Sesi permainan dilancarkan</div>
+                      </div>
+
+                      <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs">
+                        <div className="text-xs font-bold uppercase text-slate-400">Paling Banyak Dimainkan</div>
+                        <div className="text-base font-black text-slate-900 mt-2 line-clamp-1">
+                          {analyticsStats.mostPlayed ? analyticsStats.mostPlayed.title : '-'}
+                        </div>
+                        <div className="text-xs text-amber-600 font-bold mt-1">
+                          {analyticsStats.mostPlayed ? `${analyticsStats.mostPlayed.clicks || 0} kali dimainkan` : 'Tiada data'}
+                        </div>
+                      </div>
+
+                      <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs">
+                        <div className="text-xs font-bold uppercase text-slate-400">Paling Kurang Dimainkan</div>
+                        <div className="text-base font-black text-slate-900 mt-2 line-clamp-1">
+                          {analyticsStats.leastPlayed ? analyticsStats.leastPlayed.title : '-'}
+                        </div>
+                        <div className="text-xs text-slate-500 font-semibold mt-1">
+                          {analyticsStats.leastPlayed ? `${analyticsStats.leastPlayed.clicks || 0} kali dimainkan` : 'Tiada data'}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                      <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs">
+                        <h3 className="text-lg font-bold text-slate-900 mb-4">
+                          Taburan Permainan Mengikut Tahun
+                        </h3>
+                        <div className="h-72 w-full">
+                          <ResponsiveContainer width="100%" height="100%">
+                            <BarChart data={analyticsStats.byYear}>
+                              <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                              <XAxis dataKey="name" tick={{ fontSize: 12 }} />
+                              <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
+                              <Tooltip />
+                              <Bar dataKey="jumlah" name="Jumlah Game" fill="#1d4ed8" radius={[8, 8, 0, 0]} />
+                            </BarChart>
+                          </ResponsiveContainer>
+                        </div>
+                      </div>
+
+                      <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-xs">
+                        <h3 className="text-lg font-bold text-slate-900 mb-4">
+                          Taburan Permainan Mengikut Subjek
+                        </h3>
+                        <div className="h-72 w-full">
+                          <ResponsiveContainer width="100%" height="100%">
+                            <PieChart>
+                              <Pie
+                                data={analyticsStats.bySubject}
+                                dataKey="jumlah"
+                                nameKey="name"
+                                cx="50%"
+                                cy="50%"
+                                outerRadius={90}
+                                label={({ name, jumlah }) => `${name} (${jumlah})`}
+                              >
+                                {analyticsStats.bySubject.map((entry, idx) => (
+                                  <Cell key={`cell-${idx}`} fill={entry.color} />
+                                ))}
+                              </Pie>
+                              <Tooltip />
+                            </PieChart>
+                          </ResponsiveContainer>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+        )}
+      </main>
+
+      {isFormOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-3xl max-w-2xl w-full shadow-2xl border border-slate-200 overflow-hidden my-8">
+            <div className="px-6 py-5 bg-slate-900 text-white flex items-center justify-between">
+              <h2 className="text-lg font-black">
+                {editingGame ? 'Edit Maklumat Permainan' : 'Tambah Permainan Baharu'}
+              </h2>
+              <button onClick={() => setIsFormOpen(false)} className="text-slate-400 hover:text-white">
+                <X className="w-6 h-6" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveGame} className="p-6 space-y-4 max-h-[80vh] overflow-y-auto">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-bold uppercase text-slate-700 mb-1">
+                    Nama Game (Wajib) *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={formData.title}
+                    onChange={(e) => setFormData({ ...formData, title: e.target.value })}
+                    placeholder="Contoh: Kembara Pecahan Tahun 3"
+                    className="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-blue-600 outline-none"
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-bold uppercase text-slate-700 mb-1">
+                    URL Website Game Sebenar (Wajib) *
+                  </label>
+                  <input
+                    type="url"
+                    required
+                    value={formData.url}
+                    onChange={(e) => setFormData({ ...formData, url: e.target.value })}
+                    placeholder="https://nama-game-anda.web.app"
+                    className="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-blue-600 outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold uppercase text-slate-700 mb-1">
+                    Tahun Pembelajaran
+                  </label>
+                  <select
+                    value={formData.year}
+                    onChange={(e) => setFormData({ ...formData, year: Number(e.target.value) })}
+                    className="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm bg-white"
+                  >
+                    {YEARS.map(y => (
+                      <option key={y.year} value={y.year}>{y.label}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold uppercase text-slate-700 mb-1">
+                    Subjek
+                  </label>
+                  <select
+                    value={formData.subject}
+                    onChange={(e) => setFormData({ ...formData, subject: e.target.value })}
+                    className="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm bg-white"
+                  >
+                    {SUBJECTS.map(s => (
+                      <option key={s.name} value={s.name}>{s.name}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-bold uppercase text-slate-700 mb-1">
+                    Topik Pembelajaran
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.topic}
+                    onChange={(e) => setFormData({ ...formData, topic: e.target.value })}
+                    placeholder="Contoh: Pecahan Wajar & Perpuluhan"
+                    className="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm"
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-bold uppercase text-slate-700 mb-1">
+                    Penerangan Ringkas
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={formData.description}
+                    onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+                    placeholder="Terangkan objektif pembelajaran dan cara bermain secara ringkas..."
+                    className="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm"
+                  />
+                </div>
+
+                <div className="sm:col-span-2 p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+                  <label className="block text-xs font-bold uppercase text-slate-700">
+                    Cover Image Game (Muat Naik Fail atau Masukkan URL)
+                  </label>
+                  <div className="flex flex-col sm:flex-row gap-3">
+                    <label className="px-4 py-2.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-xs font-bold text-slate-700 cursor-pointer inline-flex items-center justify-center gap-2 shrink-0">
+                      <ImageIcon className="w-4 h-4 text-blue-600" />
+                      <span>Pilih Gambar dari Peranti</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handleImageFileUpload}
+                        className="hidden"
+                      />
+                    </label>
+                    <input
+                      type="text"
+                      value={formData.coverImage}
+                      onChange={(e) => setFormData({ ...formData, coverImage: e.target.value })}
+                      placeholder="Atau tampal pautan URL gambar (https://...)"
+                      className="flex-1 px-3.5 py-2 rounded-xl border border-slate-300 text-xs bg-white"
+                    />
+                  </div>
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-bold uppercase text-slate-700 mb-1">
+                    Tags (Pisahkan dengan koma - Pilihan)
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.tagsInput}
+                    onChange={(e) => setFormData({ ...formData, tagsInput: e.target.value })}
+                    placeholder="Contoh: kuiz, kssr, interaktif, pecahan"
+                    className="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm"
+                  />
+                </div>
+
+                <div className="sm:col-span-2 flex flex-wrap items-center gap-6 pt-2">
+                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={formData.featured}
+                      onChange={(e) => setFormData({ ...formData, featured: e.target.checked })}
+                      className="w-4 h-4 rounded text-blue-600"
+                    />
+                    <span className="text-sm font-semibold text-slate-800">Featured (Pilihan)</span>
+                  </label>
+
+                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={formData.popular}
+                      onChange={(e) => setFormData({ ...formData, popular: e.target.checked })}
+                      className="w-4 h-4 rounded text-rose-600"
+                    />
+                    <span className="text-sm font-semibold text-slate-800">Popular</span>
+                  </label>
+
+                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={formData.active}
+                      onChange={(e) => setFormData({ ...formData, active: e.target.checked })}
+                      className="w-4 h-4 rounded text-emerald-600"
+                    />
+                    <span className="text-sm font-semibold text-slate-800">Status Aktif (Dipaparkan)</span>
+                  </label>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-end gap-3 pt-5 border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setIsFormOpen(false)}
+                  className="px-5 py-2.5 rounded-xl border border-slate-300 text-slate-700 font-bold text-sm hover:bg-slate-100"
+                >
+                  BATAL
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowPreviewModal(true)}
+                  className="px-5 py-2.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold text-sm"
+                >
+                  PREVIEW
+                </button>
+                <button
+                  type="submit"
+                  className="px-6 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white font-bold text-sm shadow-md"
+                >
+                  SIMPAN GAME
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {showPreviewModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-slate-100 rounded-3xl max-w-md w-full p-6 shadow-2xl">
+            <div className="flex items-center justify-between mb-4">
+              <span className="text-xs font-black uppercase tracking-wider text-slate-500">
+                Pratonton Kad Permainan
+              </span>
+              <button onClick={() => setShowPreviewModal(false)} className="p-1 text-slate-500 hover:text-slate-900">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <GameCard
+              game={{
+                title: formData.title || 'Tajuk Permainan Anda',
+                url: formData.url || '#',
+                year: formData.year,
+                subject: formData.subject,
+                topic: formData.topic,
+                description: formData.description,
+                coverImage: formData.coverImage,
+                featured: formData.featured,
+                popular: formData.popular,
+                tags: formData.tagsInput.split(',').map(t => t.trim()).filter(Boolean),
+                clicks: 0
+              }}
+              onPlayClick={() => {}}
+            />
+
+            <button
+              onClick={() => setShowPreviewModal(false)}
+              className="mt-5 w-full py-2.5 rounded-xl bg-slate-900 text-white font-bold text-sm"
+            >
+              Tutup Pratonton
+            </button>
+          </div>
+        </div>
+      )}
+
+      {confirmDialog.open && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200">
+            <div className="w-12 h-12 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center mb-4">
+              <AlertCircle className="w-6 h-6" />
+            </div>
+            <h3 className="text-lg font-black text-slate-900">{confirmDialog.title}</h3>
+            <p className="text-sm text-slate-600 mt-1.5 mb-6">{confirmDialog.message}</p>
+            <div className="flex justify-end gap-3">
+              <button
+                onClick={() => setConfirmDialog({ open: false, title: '', message: '', onConfirm: null })}
+                className="px-4 py-2.5 rounded-xl border border-slate-300 text-slate-700 font-bold text-sm hover:bg-slate-100"
+              >
+                Batal
+              </button>
+              <button
+                onClick={confirmDialog.onConfirm}
+                className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-sm"
+              >
+                Ya, Padam Sekarang
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {isConfigModalOpen && isAdminAuthenticated && (
+        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-slate-200">
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-lg font-black text-slate-900 flex items-center gap-2">
+                <Database className="w-5 h-5 text-blue-600" />
+                <span>Tetapan Pangkalan Data Firebase</span>
+              </h3>
+              <button onClick={() => setIsConfigModalOpen(false)} className="text-slate-400 hover:text-slate-700">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <p className="text-xs text-slate-600 mb-4 leading-relaxed">
+              Tampal kod <strong>firebaseConfig</strong> dari <em>Firebase Console &gt; Project Settings &gt; Your apps</em> jika anda mahu menukar projek pangkalan data:
+            </p>
+            <form onSubmit={handleSaveFirebaseConfig} className="space-y-4">
+              <textarea
+                rows={7}
+                required
+                value={rawConfigInput}
+                onChange={(e) => setRawConfigInput(e.target.value)}
+                placeholder={`const firebaseConfig = {\n  apiKey: "AIzaSy...",\n  authDomain: "edu-hub-hag.firebaseapp.com",\n  projectId: "edu-hub-hag",\n  ...\n};`}
+                className="w-full p-3.5 rounded-xl border border-slate-300 font-mono text-xs bg-slate-50 focus:ring-2 focus:ring-blue-600 outline-none"
+              />
+              <div className="flex justify-end gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setIsConfigModalOpen(false)}
+                  className="px-4 py-2.5 rounded-xl border border-slate-300 text-slate-700 font-bold text-xs hover:bg-slate-100"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white font-bold text-xs shadow-md"
+                >
+                  Simpan & Sambungkan
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {toast.show && (
+        <div className="fixed bottom-5 right-5 z-50 animate-bounce">
+          <div className={`px-5 py-3.5 rounded-2xl shadow-xl text-white font-bold text-sm flex items-center gap-2.5 ${
+            toast.type === 'error' ? 'bg-rose-600' : 'bg-slate-900'
+          }`}>
+            {toast.type === 'error' ? (
+              <AlertCircle className="w-5 h-5 text-rose-200 shrink-0" />
+            ) : (
+              <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
+            )}
+            <span>{toast.message}</span>
+          </div>
+        </div>
+      )}
+
+      <footer className="bg-slate-900 text-slate-400 py-10 mt-16 border-t border-slate-800">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div className="flex items-center gap-2.5">
+            <Gamepad2 className="w-6 h-6 text-amber-400" />
+            <span className="text-white font-black tracking-tight">EDU GAME HUB</span>
+          </div>
+          <p className="text-xs text-center sm:text-right">
+            Satu Hub. Semua Game. Pembelajaran Tanpa Had. &copy; {new Date().getFullYear()} EDU GAME HUB.
+          </p>
+        </div>
+      </footer>
+    </div>
+  );
+}
