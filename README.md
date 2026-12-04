@@ -1,2 +1,2 @@
 edugamehub
-database : firebase 
+database : firebase (EDU-HUB-HAG)
